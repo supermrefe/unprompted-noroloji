@@ -20,7 +20,7 @@ Telefonda Chrome'dan açıp "Ana ekrana ekle" dersen uygulama gibi kurulur (PWA)
 
 - `terms/index.js`: branş listesi; `terms/<branş>.js`: o branşın konuları (her konuda Türkçe/İngilizce ad, kavramlar, anahtar kelimeler ve 2 kitap + 2 makale kaynağı).
 - `scoring.js`: puanlama (uygulama ve testler aynı kodu kullanır).
-- `tests/`: `node tests/run.js` (iyi/zayıf/dikte anlatımları, çapraz eşleşme, kısa anahtar taraması), `tests/persist.js` (eski ilerleme verisinin korunması), `tests/ui.js` (390×844 telefon ekranı).
+- `tests/`: `node tests/run.js` (iyi/zayıf/dikte anlatımları, çapraz eşleşme, kısa anahtar taraması), `tests/persist.js` (eski ilerleme verisinin korunması), `tests/ui.js` (390×844 telefon ekranı). Tarayıcı testleri için bir kez `npm install` ve `PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install chromium` (Chromium proje içine iner); sonra testleri `PLAYWRIGHT_BROWSERS_PATH=0` ile çalıştır.
 - `docs/KLINIK-INCELEME.md`, `docs/klinik/`: hekimin doğrulaması gereken maddeler.
 - `app.js`: akış, zamanlayıcılar, kayıt, konuşma tanıma, puanlama, tekrar takvimi.
 - `styles.css`, `index.html`: arayüz.

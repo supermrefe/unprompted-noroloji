@@ -13,7 +13,8 @@ const OLD = '42b5d9d';
 
 (async () => {
   const oldDir = fs.mkdtempSync(path.join(os.tmpdir(), 'upn-old-'));
-  execSync(`git -C "${ROOT}" archive ${OLD} | tar -x -C "${oldDir}"`);
+  // tar'a yol verilmez: Windows'ta Git Bash tar'ı "C:\..." yolunu uzak sunucu sanıyor. Hedef klasörde çalıştırılır.
+  execSync(`git -C "${ROOT}" archive ${OLD} | tar -x`, { cwd: oldDir });
   const S = await serve(oldDir);
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
