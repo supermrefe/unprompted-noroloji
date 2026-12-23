@@ -68,7 +68,12 @@ window.BRANCHES = [
   { id: "acil", name: "Acil tıp", group: "acil" }
 ];
 
+// Anahtar nokta listesi olan branşlar: points/<id>.js. Listesi olmayan konuda uygulama kavram puanlamasını kullanır.
+window.POINT_FILES = ["noroloji"];
+
 window.UP = {
   data: {},
-  add(b) { this.data[b.id] = b; }
+  points: {},
+  add(b) { this.data[b.id] = b; },
+  addPoints(o) { Object.assign(this.points, o); }
 };

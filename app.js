@@ -29,10 +29,10 @@ const fmtShort = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${
 /* ================================================================
    Konu havuzu ve metin eşleştirme (scoring.js)
    ================================================================ */
-const { tokenize, compile, evaluate } = window.UPScore;
+const { tokenize, compile, evaluate, compilePoints, evaluatePoints } = window.UPScore;
 // Branş dosyalarını yükle (terms/<id>.js). Eksik ya da bozuk dosya atlanır, uygulama yine açılır.
 const loadScript = src => new Promise(res => { const el = document.createElement('script'); el.src = src; el.onload = () => res(true); el.onerror = () => res(false); document.head.appendChild(el); });
-await Promise.all(window.BRANCHES.map(b => loadScript(`terms/${b.id}.js`)));
+await Promise.all([...window.BRANCHES.map(b => loadScript(`terms/${b.id}.js`)), ...(window.POINT_FILES || []).map(b => loadScript(`points/${b}.js`))]);
 
 const LEVELS = window.LEVELS, GROUPS = window.GROUPS;
 const BRS = window.BRANCHES.filter(b => window.UP.data[b.id] && window.UP.data[b.id].terms.length)
@@ -40,6 +40,8 @@ const BRS = window.BRANCHES.filter(b => window.UP.data[b.id] && window.UP.data[b
 const BR_BY = Object.fromEntries(BRS.map(b => [b.id, b]));
 const TERMS = BRS.flatMap(b => window.UP.data[b.id].terms.map(t => compile({ ...t, br: b.id })));
 const BY_ID = Object.fromEntries(TERMS.map(t => [t.id, t]));
+// Konu id → anahtar nokta listesi. Listesi olmayan konuda eski kavram puanlaması çalışır.
+const POINTS = Object.fromEntries(Object.entries(window.UP.points || {}).filter(([id]) => BY_ID[id]).map(([id, l]) => [id, compilePoints(l)]));
 const catName = t => { const b = BR_BY[t.br], sub = b.subs[t.cat]; return sub ? `${b.name} · ${sub}` : b.name; };
 
 function highlight(r) {
@@ -96,6 +98,11 @@ const passT = () => settings.pass / 100;
 const saveS = () => (S ? store.set('session', S) : store.del('session'));
 function saveAll() { store.set('prog', prog); store.set('hist', hist); store.set('xp', xp); store.set('streak', streak); store.set('daily', daily); }
 
+// Listeli konuda oran değil sayı gösterilir: "8/12". Liste eklenmeden önceki yüzdeler olduğu gibi kalır.
+function fmtScore(id, s) {
+  const n = POINTS[id] ? POINTS[id].length : 0, k = Math.round(s * n);
+  return n && Math.abs(s * n - k) < 1e-6 ? `${k}/${n}` : `%${Math.round(s * 100)}`;
+}
 function statusOf(id) {
   const p = prog[id];
   if (!p) return 's-new';
@@ -201,7 +208,7 @@ function renderDaily() {
     const t = BY_ID[id], lv = LEVELS[t.lvl];
     const done = d.done[id] != null, rev = d.revealed[id] || done, sc = d.done[id];
     const right = done
-      ? `<span class="score-pill ${sc >= passT() ? 'pass' : 'fail'}">%${Math.round(sc * 100)}</span>`
+      ? `<span class="score-pill ${sc >= passT() ? 'pass' : 'fail'}">${fmtScore(id, sc)}</span>`
       : `<button class="btn small ${firstOpen === i ? 'primary' : ''}" data-daily="${i}">${rev ? 'Devam et' : 'Zar at'}</button>`;
     return `<li class="slot ${done ? 'done' : ''}" data-slot="${i}">
       <div class="slot-lvl lv-${t.lvl}"><b>${lv.name}</b><span>${lv.min} dk</span></div>
@@ -223,7 +230,7 @@ function renderDue() {
   if (due.length) {
     $('#due-list').innerHTML = due.slice(0, 8).map(t => {
       const p = prog[t.id];
-      return `<li><span class="t">${esc(t.tr)}<span class="s">en iyi %${Math.round(p.best * 100)} · ${LEVELS[t.lvl].name}${daily.ids.includes(t.id) ? ' · günün setinde' : ''}</span></span><button class="btn small" data-due="${t.id}">Tekrarla</button></li>`;
+      return `<li><span class="t">${esc(t.tr)}<span class="s">en iyi ${fmtScore(t.id, p.best)} · ${LEVELS[t.lvl].name}${daily.ids.includes(t.id) ? ' · günün setinde' : ''}</span></span><button class="btn small" data-due="${t.id}">Tekrarla</button></li>`;
     }).join('');
     return;
   }
@@ -294,7 +301,7 @@ function renderHist() {
     const d = new Date(h.d);
     return `<li><span class="d">${d.toLocaleDateString('tr-TR', { day: '2-digit', month: 'short' })} ${d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span>
       <span class="n">${esc(t.tr)}<small class="hist-br">${esc(BR_BY[t.br].name)}</small></span><span class="chip lv-${t.lvl}">${LEVELS[t.lvl].name}</span>
-      <span class="score-pill ${h.p ? 'pass' : 'fail'} mono">%${Math.round(h.s * 100)}</span></li>`;
+      <span class="score-pill ${h.p ? 'pass' : 'fail'} mono">${fmtScore(h.id, h.s)}</span></li>`;
   }).join('');
 }
 
@@ -364,6 +371,7 @@ function startResearch(id, src, minutes) {
   releaseStream();
   S = { id, src, phase: 'research', endAt: Date.now() + min * 60000, total: min * 60000, paused: false, remain: 0 };
   saveS();
+  store.del('result');
   if (src === 'daily') { daily.revealed[id] = true; store.set('daily', daily); }
   renderResearch();
   show('research');
@@ -525,6 +533,7 @@ function renderExplain() {
   $('#live-count').textContent = '0 kelime';
   $('#typed-wrap').hidden = true; $('#typed').value = '';
   $('#type-instead').hidden = false;
+  $('#typed-skip').hidden = !POINTS[t.id];
   $('#rec-time').textContent = fmtShort(speakMs());
   $('#rec-ring').style.strokeDashoffset = 339.3;
   $('#rec-btn').classList.remove('on'); $('#rec-btn').setAttribute('aria-label', 'Kaydı başlat');
@@ -842,7 +851,8 @@ function applyAttempt(r) {
   xp += snap.gain;
   if (streak.last !== today) { streak = { last: today, count: streak.last === addDays(today, -1) ? streak.count + 1 : 1 }; }
   if (daily && daily.ids.includes(r.id)) daily.done[r.id] = Math.max(daily.done[r.id] ?? 0, r.score);
-  hist.unshift({ id: r.id, d: Date.now(), s: r.score, p: r.passed, w: r.wpm });
+  snap.d = Date.now();
+  hist.unshift({ id: r.id, d: snap.d, s: r.score, p: r.passed, w: r.wpm });
   hist = hist.slice(0, 200);
   saveAll();
   return snap;
@@ -854,23 +864,84 @@ function undoAttempt(snap) {
   saveAll();
 }
 function score(t, text, ms, media, src) {
-  const ev = evaluate(t, text);
-  return { id: t.id, src, ms, media, ...ev, passed: ev.score >= passT(), wpm: ms ? Math.round(ev.words / (ms / 60000)) : null };
+  const ev = POINTS[t.id] ? evaluatePoints(t, POINTS[t.id], text) : evaluate(t, text);
+  return { list: !!POINTS[t.id], id: t.id, src, ms, media, ...ev, passed: ev.score >= passT(), wpm: ms ? Math.round(ev.words / (ms / 60000)) : null };
 }
 function finish(text, ms, media) {
   if (!S) return;
   const t = BY_ID[S.id];
   const wasDailyDone = daily && daily.ids.every(id => daily.done[id] != null);
   const r = score(t, text, ms, media, S.src);
-  r.snap = applyAttempt(r);
+  r.snap = text ? applyAttempt(r) : null;   // yazısız açılan liste, ilk işaret konunca kaydedilir
   if (last && last.media && last.media !== media) URL.revokeObjectURL(last.media.url);
   last = r; pending = null;
   releaseStream();
   S = null; saveS();
+  saveResult();
   renderResult(r);
   show('result');
   renderHeader();
   if (!wasDailyDone && daily.ids.every(id => daily.done[id] != null)) setTimeout(() => toast('Bugünün 3\'lüsü tamam. Yarın yeni set seni bekliyor.', 4200), 900);
+}
+
+/* ---------- anahtar nokta listesi ---------- */
+const SIDE = { 8: "8'den", 9: "9'dan", 10: "10'dan", 11: "11'den", 12: "12'den" };
+// Telefon kaynak bağlantısına gidip dönünce sayfayı yeniden yükleyebiliyor; açık liste kaybolmasın diye saklanır.
+function saveResult() {
+  if (last && last.list) store.set('result', { id: last.id, src: last.src, text: last.text, ms: last.ms, man: last.man || {}, snap: last.snap });
+  else store.del('result');
+}
+function restoreResult() {
+  const o = store.get('result', null);
+  if (!o || !BY_ID[o.id] || !POINTS[o.id] || typeof o.text !== 'string') { store.del('result'); return false; }
+  const r = score(BY_ID[o.id], o.text, o.ms, null, o.src);
+  r.snap = o.snap || null; r.man = {};
+  for (const [i, on] of Object.entries(o.man || {})) if (r.concepts[i]) { r.man[i] = on; r.concepts[i].hit = on; }
+  recount(r);
+  last = r;
+  return true;
+}
+function recount(r) { r.score = r.concepts.filter(c => c.hit).length / r.concepts.length; r.passed = r.score >= passT(); }
+// Elle değişen işaretten sonra kaydı günceller. Arada başka sekmede yeni anlatım kaydedildiyse o kayda dokunmaz.
+function reapply(r) {
+  if (r.snap) {
+    if (!hist[0] || hist[0].id !== r.id || hist[0].d !== r.snap.d) return;
+    undoAttempt(r.snap);
+  }
+  r.snap = applyAttempt(r);
+}
+function setPoint(i, on) {
+  const r = last; if (!r || !r.list) return;
+  r.man = r.man || {}; r.man[i] = on;
+  r.concepts[i].hit = on;
+  recount(r); reapply(r); saveResult();
+  renderScore(r); renderHeader(); renderNext(r);
+  $('#tips').innerHTML = tipsFor(r).map(x => `<li>${x}</li>`).join('');
+  const li = $(`#p-list [data-pt="${i}"]`);
+  if (li) { li.className = on ? 'on' : ''; li.querySelector('.ev').innerHTML = pointNote(r, i); }
+}
+function pointNote(r, i) {
+  const c = r.concepts[i];
+  if (r.man && r.man[i] != null) return r.man[i] ? 'Sen işaretledin.' : 'İşareti sen kaldırdın.';
+  if (c.hit) return `Anlatımında: “${esc(c.ev)}”`;
+  if (c.neg) return `Olumsuz bir cümlede geçti: “${esc(c.ev)}”. Doğru söylediysen işaretle.`;
+  return r.text.trim() ? 'Anlatımında bulunamadı.' : '';
+}
+function pointSource(t, p) {
+  const n = Number(p.k[1]), seen = p.v !== 0;
+  const [title, url] = p.k[0] === 'm' ? t.src.m[n] : [t.src.k[n], null];
+  // Makalede yalnız dergi ve yıl yazılır ("Nat Rev Neurol 2019"); tam ad üzerine gelince ve araştırma ekranında görünür.
+  const name = url ? `<a href="${esc(url)}" title="${esc(title)}" target="_blank" rel="noopener noreferrer">${esc(title.split('. ').pop())} ↗</a>` : esc(title);
+  return `Kaynak: ${name}${seen ? '' : ' · <b>kaynağın metninden doğrulanmadı</b>'}`;
+}
+function renderPoints(r) {
+  const t = BY_ID[r.id];
+  $('#p-list').innerHTML = POINTS[r.id].map((p, i) => `<li data-pt="${i}" class="${r.concepts[i].hit ? 'on' : ''}">
+      <label><input type="checkbox" id="pt-${i}"${r.concepts[i].hit ? ' checked' : ''}><span class="lbl">${esc(p.e)}</span></label>
+      <p class="ev">${pointNote(r, i)}</p>
+      <p class="say">${esc(p.d)}</p>
+      <p class="ref">${pointSource(t, p)}</p>
+    </li>`).join('');
 }
 
 function renderResult(r) {
@@ -879,39 +950,11 @@ function renderResult(r) {
   $('#s-cat').textContent = catName(t);
   $('#s-term').textContent = t.tr;
 
-  const pct = Math.round(r.score * 100), C = 427.3;
-  const ring = $('#s-ring');
-  ring.style.strokeDashoffset = C;
-  ring.style.stroke = r.passed ? (r.score >= 0.85 ? cssVar('--lfb') : cssVar('--ok')) : cssVar('--bad');
-  requestAnimationFrame(() => requestAnimationFrame(() => { ring.style.strokeDashoffset = C * (1 - r.score); }));
-  $('#s-mark').setAttribute('x1', '136'); $('#s-mark').setAttribute('y1', '80');
-  $('#s-mark').setAttribute('x2', '160'); $('#s-mark').setAttribute('y2', '80');
-  $('#s-mark').setAttribute('transform', `rotate(${passT() * 360} 80 80)`);
-  countUp($('#s-num'), pct);
+  renderScore(r);
+  $('#c-old').hidden = r.list; $('#c-points').hidden = !r.list;
+  if (r.list) renderPoints(r); else renderConcepts(r);
 
-  const state = r.score >= 0.85 ? 'ace' : r.passed ? 'pass' : r.score >= passT() - 0.15 ? 'near' : 'fail';
-  const stamp = $('#s-stamp');
-  stamp.className = 'stamp ' + state;
-  stamp.textContent = { ace: 'Konu bitti', pass: 'Geçtin', near: 'Az kaldı', fail: 'Tekrar' }[state];
-
-  const hits = r.concepts.filter(c => c.hit), miss = r.concepts.filter(c => !c.hit);
-  const cores = r.concepts.filter(c => c.core), coreHit = cores.filter(c => c.hit).length;
-  $('#s-sum').textContent = `${hits.length}/${r.concepts.length} kavram · temel kavram ${coreHit}/${cores.length} · geçme eşiği %${settings.pass}`;
-  $('#s-xp').textContent = `+${r.snap.gain} XP`;
-
-  $('#c-hit-n').textContent = `${hits.length}`;
-  $('#c-miss-n').textContent = `${miss.length}`;
-  $('#c-hit').innerHTML = hits.length
-    ? hits.map(c => `<li><span class="ic">✓</span><span><span class="lbl">${esc(c.label)}</span>${c.core ? '<span class="core">temel</span>' : ''}<span class="ev">“${esc(c.ev)}”</span></span></li>`).join('')
-    : '<li class="c-empty">Bu anlatımda eşleşen kavram bulunamadı.</li>';
-  const missEl = $('#c-miss');
-  missEl.classList.add('masked');
-  missEl.innerHTML = miss.length
-    ? miss.map(c => `<li><span class="ic">✗</span><span><span class="lbl">${esc(c.label)}</span>${c.core ? '<span class="core">temel</span>' : ''}</span></li>`).join('')
-    : '<li class="c-empty">Hiçbir kavramı atlamadın.</li>';
-  const rv = $('#reveal-miss'); rv.hidden = !miss.length; rv.textContent = 'Eksikleri göster';
-
-  $('#t-out').innerHTML = r.text.trim() ? highlight(r) : '<span class="muted">Boş anlatım.</span>';
+  $('#t-out').innerHTML = r.text.trim() ? highlight(r) : `<span class="muted">${r.list ? 'Yazı yok; işaretleri kendin koy.' : 'Boş anlatım.'}</span>`;
   $('#t-edit').value = r.text;
   $('.t-fix').open = false;
 
@@ -930,7 +973,52 @@ function renderResult(r) {
     mo.innerHTML = (r.media.video ? `<video controls playsinline src="${r.media.url}"></video>` : `<audio controls src="${r.media.url}"></audio>`) +
       `<div class="row-actions"><a class="btn small" href="${r.media.url}" download="${fname}">${r.media.video ? 'Videoyu indir' : 'Ses kaydını indir'}</a>${r.media.video && r.media.ext === 'webm' ? '<span class="hint">WebM; Instagram için gerekirse MP4\'e çevir.</span>' : ''}</div>`;
   } else mo.innerHTML = '';
+  renderNext(r);
+}
+function renderScore(r) {
+  const C = 427.3, n = r.concepts.length;
+  const ring = $('#s-ring');
+  ring.style.strokeDashoffset = C;
+  ring.style.stroke = r.passed ? (r.score >= 0.85 ? cssVar('--lfb') : cssVar('--ok')) : cssVar('--bad');
+  requestAnimationFrame(() => requestAnimationFrame(() => { ring.style.strokeDashoffset = C * (1 - r.score); }));
+  $('#s-mark').setAttribute('x1', '136'); $('#s-mark').setAttribute('y1', '80');
+  $('#s-mark').setAttribute('x2', '160'); $('#s-mark').setAttribute('y2', '80');
+  $('#s-mark').setAttribute('transform', `rotate(${passT() * 360} 80 80)`);
+  $('#s-unit').textContent = r.list ? `/${n}` : '%';
+  if (r.list) $('#s-num').textContent = r.concepts.filter(c => c.hit).length;
+  else countUp($('#s-num'), Math.round(r.score * 100));
 
+  const state = r.score >= 0.85 ? 'ace' : r.passed ? 'pass' : r.score >= passT() - 0.15 ? 'near' : 'fail';
+  const stamp = $('#s-stamp');
+  stamp.className = 'stamp ' + state;
+  stamp.textContent = { ace: 'Konu bitti', pass: 'Geçtin', near: 'Az kaldı', fail: 'Tekrar' }[state];
+
+  const hits = r.concepts.filter(c => c.hit), miss = r.concepts.filter(c => !c.hit);
+  if (r.list) {
+    $('#p-n').textContent = `${hits.length}/${n}`;
+    $('#s-sum').innerHTML = `<b>${SIDE[n]} ${hits.length} noktaya değindin.</b>${miss.length ? ` Eksikler: ${miss.map(c => esc(c.label)).join('; ')}.` : ' Listede eksik kalmadı.'}`;
+    $('#s-xp').textContent = r.snap ? `+${r.snap.gain} XP` : 'İlk işaretinle kaydedilir';
+    return;
+  }
+  const cores = r.concepts.filter(c => c.core), coreHit = cores.filter(c => c.hit).length;
+  $('#s-sum').textContent = `${hits.length}/${r.concepts.length} kavram · temel kavram ${coreHit}/${cores.length} · geçme eşiği %${settings.pass}`;
+  $('#s-xp').textContent = `+${r.snap.gain} XP`;
+}
+function renderConcepts(r) {
+  const hits = r.concepts.filter(c => c.hit), miss = r.concepts.filter(c => !c.hit);
+  $('#c-hit-n').textContent = `${hits.length}`;
+  $('#c-miss-n').textContent = `${miss.length}`;
+  $('#c-hit').innerHTML = hits.length
+    ? hits.map(c => `<li><span class="ic">✓</span><span><span class="lbl">${esc(c.label)}</span>${c.core ? '<span class="core">temel</span>' : ''}<span class="ev">“${esc(c.ev)}”</span></span></li>`).join('')
+    : '<li class="c-empty">Bu anlatımda eşleşen kavram bulunamadı.</li>';
+  const missEl = $('#c-miss');
+  missEl.classList.add('masked');
+  missEl.innerHTML = miss.length
+    ? miss.map(c => `<li><span class="ic">✗</span><span><span class="lbl">${esc(c.label)}</span>${c.core ? '<span class="core">temel</span>' : ''}</span></li>`).join('')
+    : '<li class="c-empty">Hiçbir kavramı atlamadın.</li>';
+  const rv = $('#reveal-miss'); rv.hidden = !miss.length; rv.textContent = 'Eksikleri göster';
+}
+function renderNext(r) {
   const nextDaily = daily.ids.find(id => daily.done[id] == null);
   const acts = [];
   const primary = !r.passed ? 'more' : nextDaily ? 'daily' : 'roll';
@@ -962,7 +1050,7 @@ function tipsFor(r) {
     const top = Object.entries(r.fillers).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([w, n]) => `“${w}” ×${n}`).join(', ');
     tips.push(`Dolgu kelimeler: ${top}. Yerine kısa bir sessizlik daha güçlü durur.`);
   }
-  if (r.words < settings.speakSec * 0.66) tips.push(`Anlatım kısa kaldı. ${speakLabel()} yaklaşık ${Math.round(settings.speakSec * 2 / 10) * 10}–${Math.round(settings.speakSec * 2.33 / 10) * 10} kelime eder.`);
+  if (r.words && r.words < settings.speakSec * 0.66) tips.push(`Anlatım kısa kaldı. ${speakLabel()} yaklaşık ${Math.round(settings.speakSec * 2 / 10) * 10}–${Math.round(settings.speakSec * 2.33 / 10) * 10} kelime eder.`);
   const p = prog[r.id];
   if (r.passed && p) tips.push(`Bu konu ${dayDiff(dayKey(), p.due)} gün sonra (${fmtDay(p.due)}) tekrar kuyruğuna düşecek.`);
   else tips.push('Yarın tekrar karşına çıkacak. Atladığın kavramları kaynakta bul ve kendi cümlenle not al.');
@@ -975,6 +1063,7 @@ function tipsFor(r) {
 function goHome() {
   if (R.running) stopRecording(true);
   releaseStream();
+  store.del('result');
   show('home');
   renderHome();
 }
@@ -990,6 +1079,7 @@ document.addEventListener('click', e => {
   if (el.dataset.due) { openTopic(el.dataset.due, 'review'); return; }
   if (el.dataset.next && last) {
     const k = el.dataset.next;
+    store.del('result');
     if (k === 'again') { S = { id: last.id, src: last.src, phase: 'explain', timeUp: false }; saveS(); renderExplain(); show('explain'); }
     else if (k === 'more') startResearch(last.id, last.src, 3);
     else if (k === 'daily') {
@@ -1093,6 +1183,8 @@ $('#typed-submit').addEventListener('click', () => {
   finish(v, pending ? pending.ms : null, pending ? pending.media : null);
 });
 
+$('#typed-skip').addEventListener('click', () => finish($('#typed').value.trim(), pending ? pending.ms : null, pending ? pending.media : null));
+$('#p-list').addEventListener('change', e => { const li = e.target.closest('[data-pt]'); if (li) setPoint(Number(li.dataset.pt), e.target.checked); });
 $('#reveal-miss').addEventListener('click', e => {
   const m = $('#c-miss'); const masked = m.classList.toggle('masked');
   e.currentTarget.textContent = masked ? 'Eksikleri göster' : 'Eksikleri gizle';
@@ -1101,10 +1193,12 @@ $('#t-rescore').addEventListener('click', () => {
   if (!last) return;
   const text = $('#t-edit').value.trim();
   if (!text) { toast('Döküm boş olamaz.'); return; }
-  undoAttempt(last.snap);
   const r = score(BY_ID[last.id], text, last.ms, last.media, last.src);
-  r.snap = applyAttempt(r);
-  last = r;
+  // Elle konan işaretler yeni dökümde de geçerli kalır.
+  if (r.list && last.man) { r.man = last.man; for (const [i, on] of Object.entries(r.man)) r.concepts[i].hit = on; recount(r); }
+  r.snap = last.snap;
+  reapply(r);
+  last = r; saveResult();
   renderResult(r); renderHeader();
   toast('Yeniden puanlandı');
 });
@@ -1154,6 +1248,8 @@ if (S && S.phase === 'research' && (S.paused || remainingMs() > 0)) {
   renderResearch(); show('research'); scheduleEnd(); tickResearch();
 } else if (S && S.phase === 'research') {
   toExplain(true);
+} else if (!S && restoreResult()) {
+  renderResult(last); show('result');
 } else {
   show('home');
 }
@@ -1163,5 +1259,5 @@ if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
 }
 
 // Konsoldan test için
-window.__upn = { evaluate: (id, text) => { const r = evaluate(BY_ID[id], text); return { score: Math.round(r.score * 100), hit: r.concepts.filter(c => c.hit).map(c => c.label), miss: r.concepts.filter(c => !c.hit).map(c => c.label), fillers: r.fillers }; }, terms: TERMS.length, pool: () => POOL.length, branches: BRS.map(b => b.id), stats: branchStats, ready: true };
+window.__upn = { evaluate: (id, text) => { const r = evaluate(BY_ID[id], text); return { score: Math.round(r.score * 100), hit: r.concepts.filter(c => c.hit).map(c => c.label), miss: r.concepts.filter(c => !c.hit).map(c => c.label), fillers: r.fillers }; }, points: () => Object.keys(POINTS), terms: TERMS.length, pool: () => POOL.length, branches: BRS.map(b => b.id), stats: branchStats, ready: true };
 })();

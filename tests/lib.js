@@ -20,12 +20,13 @@ function loadCatalog() {
       present.push(b.id);
     } catch (e) { broken[b.id] = e.message; delete W.UP.data[b.id]; }
   }
+  for (const b of W.POINT_FILES) { const f = 'points/' + b + '.js'; vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f }); }
   const terms = [];
   for (const id of present) {
     const d = W.UP.data[id];
     for (const t of d.terms) terms.push(S.compile(Object.assign({}, t, { br: id })));
   }
-  return { LEVELS: W.LEVELS, GROUPS: W.GROUPS, BRANCHES: W.BRANCHES, data: W.UP.data, present, broken, terms };
+  return { LEVELS: W.LEVELS, GROUPS: W.GROUPS, BRANCHES: W.BRANCHES, data: W.UP.data, points: W.UP.points, POINT_FILES: Array.from(W.POINT_FILES), present, broken, terms };
 }
 function loadFixtures(branchIds) {
   const out = {};

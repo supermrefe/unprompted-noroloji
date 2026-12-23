@@ -236,6 +236,7 @@
             <textarea id="typed" rows="8" placeholder="Sesli anlatacağın gibi yaz."></textarea>
           </label>
           <button class="btn primary" id="typed-submit">Değerlendir</button>
+          <button class="btn ghost small" id="typed-skip" hidden>Yazmadan listeyi aç, kendim işaretleyeyim</button>
         </div>
       </div>
     </div>
@@ -260,14 +261,21 @@
             <circle class="ring-fg" id="s-ring" cx="80" cy="80" r="68"/>
             <line class="ring-mark" id="s-mark" x1="80" y1="6" x2="80" y2="22"/>
           </svg>
-          <div class="score-num mono"><span id="s-num">0</span><small>%</small></div>
+          <div class="score-num mono"><span id="s-num">0</span><small id="s-unit">%</small></div>
         </div>
         <div class="stamp" id="s-stamp">—</div>
         <p class="score-sum" id="s-sum"></p>
         <p class="xp mono" id="s-xp"></p>
       </div>
 
-      <div class="card concepts">
+      <div class="card concepts" id="c-points" hidden>
+        <div class="card-head"><h2>Anahtar noktalar</h2><span class="mono muted" id="p-n"></span></div>
+        <p class="hint">İşaretli noktalara değindin. İşaret, konunun sözcükleri anlatımında geçtiği için kondu; doğru söylediğini göstermez. Her cümleyi kendi anlattığınla karşılaştır, yanlış işareti düzelt.</p>
+        <ul class="p-list" id="p-list"></ul>
+        <p class="hint">Bu listenin hekim gözden geçirmesi sürüyor.</p>
+      </div>
+
+      <div class="card concepts" id="c-old">
         <div class="card-head"><h2>Yakaladıkların</h2><span class="mono muted" id="c-hit-n"></span></div>
         <ul class="c-list hit" id="c-hit"></ul>
         <div class="card-head"><h2>Atladıkların</h2><span class="mono muted" id="c-miss-n"></span></div>
